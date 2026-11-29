@@ -1,19 +1,43 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, Image as ImageIcon, LockKeyhole, Pencil, Plus, Save, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Copy, Download, ExternalLink, Image as ImageIcon, LoaderCircle, LockKeyhole, Pencil, Plus, Save, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { downloadInvitationPdf } from "../lib/invitation-pdf";
 import { defaultInvitationConfig, normalizeInvitationConfig, type GalleryImage, type InvitationConfig } from "../lib/invitation-config";
 import GalleryCarousel from "./gallery-carousel";
 
 type Rsvp = { id:number; guestName:string; attendance:string; guests:number; message:string; createdAt:string };
 
+async function optimizeGalleryImage(file: File) {
+  const supportedTypes = ["image/jpeg", "image/png", "image/webp", "image/avif"];
+  if (supportedTypes.includes(file.type) && file.size <= 3.5 * 1024 * 1024) return file;
+
+  const bitmap = await createImageBitmap(file);
+  const maxSide = 2000;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("No fue posible preparar la fotografía");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.84));
+  if (!blob) throw new Error("No fue posible optimizar la fotografía");
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "foto"}.jpg`, { type: "image/jpeg" });
+}
+
 export default function AdminDashboard() {
   const [pin,setPin]=useState(""); const [unlocked,setUnlocked]=useState(false); const [notice,setNotice]=useState("");
   const [config,setConfig]=useState<InvitationConfig>(defaultInvitationConfig); const [responses,setResponses]=useState<Rsvp[]>([]);
   const [guest,setGuest]=useState("Familia Ramírez"); const [seats,setSeats]=useState(2); const [code,setCode]=useState("familia-ramirez"); const [pdfLoading,setPdfLoading]=useState(false);
   const [galleryOpen,setGalleryOpen]=useState(false);
+  const [uploadingPhotos,setUploadingPhotos]=useState(false);
+  const galleryFileInput=useRef<HTMLInputElement>(null);
 
   useEffect(()=>{if(!galleryOpen)return;const previous=document.body.style.overflow;document.body.style.overflow="hidden";const close=(event:KeyboardEvent)=>{if(event.key==="Escape")setGalleryOpen(false);};window.addEventListener("keydown",close);return()=>{document.body.style.overflow=previous;window.removeEventListener("keydown",close);};},[galleryOpen]);
 
@@ -26,6 +50,9 @@ export default function AdminDashboard() {
   function addImage(){if(config.galleryImages.length>=10){setNotice("Puedes agregar hasta 10 fotos");return;}setConfig(current=>({...current,galleryImages:[...current.galleryImages,{url:"",caption:""}]}));}
   function removeImage(index:number){if(config.galleryImages.length===1){setNotice("La galería necesita al menos una foto");return;}setConfig(current=>({...current,galleryImages:current.galleryImages.filter((_,i)=>i!==index)}));}
   function moveImage(index:number,direction:-1|1){const target=index+direction;if(target<0||target>=config.galleryImages.length)return;setConfig(current=>{const galleryImages=[...current.galleryImages];[galleryImages[index],galleryImages[target]]=[galleryImages[target],galleryImages[index]];return{...current,galleryImages};});}
+  async function sendGalleryImage(file:File){const optimized=await optimizeGalleryImage(file);const formData=new FormData();formData.set("file",optimized);const response=await fetch("/api/gallery",{method:"POST",headers:{"x-admin-pin":pin},body:formData});const data=await response.json() as {url?:string;error?:string};if(!response.ok||!data.url)throw new Error(data.error||"No fue posible subir la foto");return data.url;}
+  async function uploadGalleryPhotos(files:FileList|null){if(!files?.length)return;const available=Math.max(0,10-config.galleryImages.length);const selected=Array.from(files).slice(0,available);if(!selected.length){setNotice("La galería admite hasta 10 fotos");return;}setUploadingPhotos(true);try{const uploaded:GalleryImage[]=[];for(let index=0;index<selected.length;index++){setNotice(`Subiendo foto ${index+1} de ${selected.length}…`);uploaded.push({url:await sendGalleryImage(selected[index]),caption:""});}setConfig(current=>({...current,galleryImages:[...current.galleryImages,...uploaded]}));setNotice(`${uploaded.length===1?"Foto subida":"Fotos subidas"}. Guarda la galería para publicar.`);}catch(error){setNotice(error instanceof Error?error.message:"No fue posible subir las fotos");}finally{setUploadingPhotos(false);if(galleryFileInput.current)galleryFileInput.current.value="";}}
+  async function replaceGalleryPhoto(index:number,file:File|undefined){if(!file)return;setUploadingPhotos(true);setNotice("Reemplazando fotografía…");try{updateImage(index,"url",await sendGalleryImage(file));setNotice("Foto reemplazada. Guarda la galería para publicar.");}catch(error){setNotice(error instanceof Error?error.message:"No fue posible reemplazar la foto");}finally{setUploadingPhotos(false);}}
 
   if(!unlocked)return <main className="admin-page"><section className="admin-login"><LockKeyhole/><p className="eyebrow">ACCESO PRIVADO</p><h1>Panel de los novios</h1><p>Este espacio no aparece en la invitación pública. Ingresa el NIP para continuar.</p><input type="password" inputMode="numeric" value={pin} onChange={e=>setPin(e.target.value)} onKeyDown={e=>e.key==="Enter"&&unlock()} placeholder="NIP" autoFocus/><button onClick={unlock}>ENTRAR</button>{notice&&<small>{notice}</small>}<Link href="/"><ArrowLeft size={15}/> Volver a la invitación</Link></section></main>;
 
@@ -51,7 +78,7 @@ export default function AdminDashboard() {
         <section className="admin-card responses"><h3>Confirmaciones <span>{responses.length}</span></h3>{responses.length===0?<p>Aún no hay respuestas.</p>:responses.map(r=><div className="response-row" key={r.id}><span className={r.attendance}>{r.attendance==="yes"?"Sí":"No"}</span><strong>{r.guestName}</strong><small>{r.guests} asistente(s){r.message?` · ${r.message}`:""}</small></div>)}</section>
       </aside>
     </div>
-    {galleryOpen&&<div className="gallery-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setGalleryOpen(false);}}><section className="gallery-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-modal-title"><header><div><p className="eyebrow">GALERÍA</p><h2 id="gallery-modal-title">Editar fotografías</h2><p>Pega enlaces públicos o rutas como <code>/assets/foto.jpg</code>. También puedes cambiar el orden.</p></div><button type="button" onClick={()=>setGalleryOpen(false)} aria-label="Cerrar"><X/></button></header><div className="gallery-editor-list">{config.galleryImages.map((image,index)=><article key={index}><div className="gallery-thumb">{image.url?<img src={image.url} alt={image.caption||`Foto ${index+1}`}/>:<ImageIcon/>}<span>{index+1}</span></div><div><label>URL de la foto<input value={image.url} onChange={e=>updateImage(index,"url",e.target.value)} placeholder="https://…"/></label><label>Texto de la foto<input value={image.caption} onChange={e=>updateImage(index,"caption",e.target.value)} placeholder="Un momento inolvidable"/></label></div><div className="photo-actions"><button type="button" onClick={()=>moveImage(index,-1)} disabled={index===0} aria-label="Mover foto hacia arriba"><ArrowUp size={16}/></button><button type="button" onClick={()=>moveImage(index,1)} disabled={index===config.galleryImages.length-1} aria-label="Mover foto hacia abajo"><ArrowDown size={16}/></button><button type="button" className="delete" onClick={()=>removeImage(index)} aria-label="Eliminar foto"><Trash2 size={16}/></button></div></article>)}</div><footer><button type="button" className="add-photo" onClick={addImage}><Plus size={16}/> AGREGAR FOTO</button><button type="button" className="save-btn" onClick={async()=>{if(await save())setGalleryOpen(false);}}><Save size={16}/> GUARDAR GALERÍA</button></footer></section></div>}
+    {galleryOpen&&<div className="gallery-modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setGalleryOpen(false);}}><section className="gallery-modal" role="dialog" aria-modal="true" aria-labelledby="gallery-modal-title"><header><div><p className="eyebrow">GALERÍA</p><h2 id="gallery-modal-title">Editar fotografías</h2><p>Sube fotografías desde tu dispositivo o pega una URL pública. Puedes agregar hasta 10 y cambiar su orden.</p></div><button type="button" onClick={()=>setGalleryOpen(false)} aria-label="Cerrar"><X/></button></header><div className="gallery-editor-list">{config.galleryImages.map((image,index)=><article key={index}><div className="gallery-thumb">{image.url?<img src={image.url} alt={image.caption||`Foto ${index+1}`}/>:<ImageIcon/>}<span>{index+1}</span></div><div><label>URL de la foto<input value={image.url} onChange={e=>updateImage(index,"url",e.target.value)} placeholder="https://…"/></label><label>Texto de la foto<input value={image.caption} onChange={e=>updateImage(index,"caption",e.target.value)} placeholder="Un momento inolvidable"/></label><label className="replace-photo"><Upload size={14}/> REEMPLAZAR DESDE DISPOSITIVO<input type="file" accept="image/*" disabled={uploadingPhotos} onChange={e=>void replaceGalleryPhoto(index,e.target.files?.[0])}/></label></div><div className="photo-actions"><button type="button" onClick={()=>moveImage(index,-1)} disabled={index===0||uploadingPhotos} aria-label="Mover foto hacia arriba"><ArrowUp size={16}/></button><button type="button" onClick={()=>moveImage(index,1)} disabled={index===config.galleryImages.length-1||uploadingPhotos} aria-label="Mover foto hacia abajo"><ArrowDown size={16}/></button><button type="button" className="delete" onClick={()=>removeImage(index)} disabled={uploadingPhotos} aria-label="Eliminar foto"><Trash2 size={16}/></button></div></article>)}</div><footer><div className="gallery-add-actions"><input ref={galleryFileInput} className="visually-hidden" type="file" accept="image/*" multiple onChange={e=>void uploadGalleryPhotos(e.target.files)}/><button type="button" className="upload-photos" onClick={()=>galleryFileInput.current?.click()} disabled={uploadingPhotos||config.galleryImages.length>=10}>{uploadingPhotos?<LoaderCircle className="spin" size={16}/>:<Upload size={16}/>} {uploadingPhotos?"SUBIENDO…":"SUBIR FOTOS"}</button><button type="button" className="add-photo" onClick={addImage} disabled={uploadingPhotos}><Plus size={16}/> AGREGAR POR URL</button></div><button type="button" className="save-btn" disabled={uploadingPhotos} onClick={async()=>{if(await save())setGalleryOpen(false);}}><Save size={16}/> GUARDAR GALERÍA</button></footer></section></div>}
     {notice&&<div className="admin-toast"><Check size={15}/>{notice}</div>}
   </main>;
 }
