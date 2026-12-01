@@ -35,7 +35,8 @@ export default function GalleryCarousel({ images, autoplay = true, compact = fal
       <div className="carousel-slides">
         {availableImages.map((image, index) => (
           <figure className={index === current ? "active" : ""} key={`${image.url}-${index}`} aria-hidden={index !== current}>
-            <img src={image.url} alt={image.caption || `Recuerdo ${index + 1}`} loading={index === 0 ? "eager" : "lazy"}/>
+            <span className="carousel-backdrop" style={{ backgroundImage: `url(${JSON.stringify(image.url)})` }} aria-hidden="true"/>
+            <img className="carousel-photo" src={image.url} alt={image.caption || `Recuerdo ${index + 1}`} loading={index === 0 ? "eager" : "lazy"}/>
             {image.caption && <figcaption>{image.caption}</figcaption>}
           </figure>
         ))}
