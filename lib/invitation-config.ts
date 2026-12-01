@@ -3,6 +3,8 @@ import { getAddressWithoutMapsUrl, getEmbeddedMapsUrl } from "./location-links";
 export type GalleryImage = {
   url: string;
   caption: string;
+  fit: "contain" | "cover";
+  position: "center" | "top" | "bottom" | "left" | "right";
 };
 
 export type InvitationConfig = {
@@ -37,9 +39,9 @@ export const defaultInvitationConfig: InvitationConfig = {
   whatsapp: "525500000000",
   audioUrl: "",
   galleryImages: [
-    { url: "/assets/rings-sage.png", caption: "Amor en cada detalle" },
-    { url: "/assets/bouquet-sage.png", caption: "El comienzo de nuestra historia" },
-    { url: "/assets/wedding-florals-sage.png", caption: "Donde sea, pero contigo" },
+    { url: "/assets/rings-sage.png", caption: "Amor en cada detalle", fit: "contain", position: "center" },
+    { url: "/assets/bouquet-sage.png", caption: "El comienzo de nuestra historia", fit: "contain", position: "center" },
+    { url: "/assets/wedding-florals-sage.png", caption: "Donde sea, pero contigo", fit: "contain", position: "center" },
   ],
 };
 
@@ -59,7 +61,12 @@ export function normalizeInvitationConfig(value?: Partial<InvitationConfig> | nu
     galleryImages: Array.isArray(value?.galleryImages) && value.galleryImages.length
       ? value.galleryImages.filter((image) => image?.url).slice(0, 10).map((image) => {
           const url = String(image.url);
-          return { url: upgradedGalleryAssets[url] || url, caption: String(image.caption || "") };
+          const fit = image.fit === "cover" ? "cover" : "contain";
+          const validPositions = ["center", "top", "bottom", "left", "right"] as const;
+          const position = validPositions.includes(image.position as typeof validPositions[number])
+            ? image.position as typeof validPositions[number]
+            : "center";
+          return { url: upgradedGalleryAssets[url] || url, caption: String(image.caption || ""), fit, position };
         })
       : defaultInvitationConfig.galleryImages,
   };

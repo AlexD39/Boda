@@ -34,9 +34,9 @@ export default function GalleryCarousel({ images, autoplay = true, compact = fal
     <div className={`carousel-frame ${compact ? "compact" : ""}`} aria-roledescription="carrusel">
       <div className="carousel-slides">
         {availableImages.map((image, index) => (
-          <figure className={index === current ? "active" : ""} key={`${image.url}-${index}`} aria-hidden={index !== current}>
+          <figure className={`${index === current ? "active" : ""} ${image.fit === "cover" ? "crop" : "complete"}`} key={`${image.url}-${index}`} aria-hidden={index !== current}>
             <span className="carousel-backdrop" style={{ backgroundImage: `url(${JSON.stringify(image.url)})` }} aria-hidden="true"/>
-            <img className="carousel-photo" src={image.url} alt={image.caption || `Recuerdo ${index + 1}`} loading={index === 0 ? "eager" : "lazy"}/>
+            <img className="carousel-photo" src={image.url} alt={image.caption || `Recuerdo ${index + 1}`} loading={index === 0 ? "eager" : "lazy"} style={{ objectPosition: image.position || "center" }}/>
             {image.caption && <figcaption>{image.caption}</figcaption>}
           </figure>
         ))}
